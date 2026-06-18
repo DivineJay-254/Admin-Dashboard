@@ -19,7 +19,7 @@ import { LogEntry } from "../types";
 import { 
   Plus, Trash2, Edit2, ChevronRight, Layers, FileText, Check, AlertCircle, X, ArrowUpDown, Filter, Terminal, Copy,
   Search, Eye, Shield, Calendar, Clock, Sparkles, CheckCircle2, XCircle, User, DollarSign, Briefcase, RefreshCw, Send, AlertTriangle, ShieldAlert, Lock, Info,
-  Download, FileSpreadsheet
+  Download, FileSpreadsheet, ChevronDown
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -84,8 +84,45 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
     return `${days}d ago`;
   };
 
-  // View modes: 'friendly' for beautiful executive/manager summary, 'developer' for raw attributes JSON debugger
-  const [viewMode, setViewMode] = useState<"friendly" | "developer">("friendly");
+  // View modes: 'friendly' for beautiful executive/manager summary, 'developer' for raw attributes JSON debugger, 'matrix' for aggregated user entity matrix
+  const [viewMode, setViewMode] = useState<"friendly" | "developer" | "matrix">("matrix");
+
+  // State variables for aggregated Entity Matrix view
+  const [allUsers, setAllUsers] = useState<any[]>([]);
+  const [allDocs, setAllDocs] = useState<any[]>([]);
+  const [allOvertime, setAllOvertime] = useState<any[]>([]);
+  const [allSalaryAdvances, setAllSalaryAdvances] = useState<any[]>([]);
+  const [allLeaveRequests, setAllLeaveRequests] = useState<any[]>([]);
+  const [allContracts, setAllContracts] = useState<any[]>([]);
+  const [expandedUserRowId, setExpandedUserRowId] = useState<string | null>(null);
+  const [matrixSearchQuery, setMatrixSearchQuery] = useState("");
+  const [matrixRoleFilter, setMatrixRoleFilter] = useState("all");
+  const [matrixStatusFilter, setMatrixStatusFilter] = useState("all");
+  const [matrixActiveTabMap, setMatrixActiveTabMap] = useState<Record<string, "docs" | "overtime" | "salary" | "leaves">>({});
+
+  // Direct User Creation Form inside matrix mode
+  const [isAddingUser, setIsAddingUser] = useState(false);
+  const [newUserName, setNewUserName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserRole, setNewUserRole] = useState("Software Engineer");
+  const [newUserPhone, setNewUserPhone] = useState("");
+
+  // Individual form builder states inside matrix row
+  const [newMatrixDocTitle, setNewMatrixDocTitle] = useState("");
+  const [newMatrixDocUrl, setNewMatrixDocUrl] = useState("");
+  const [newMatrixDocType, setNewMatrixDocType] = useState("payslip");
+
+  const [newMatrixOtHours, setNewMatrixOtHours] = useState("");
+  const [newMatrixOtDesc, setNewMatrixOtDesc] = useState("");
+
+  const [newMatrixAdvAmount, setNewMatrixAdvAmount] = useState("");
+  const [newMatrixAdvJust, setNewMatrixAdvJust] = useState("");
+  const [newMatrixAdvDate, setNewMatrixAdvDate] = useState("");
+
+  const [newMatrixLeaveType, setNewMatrixLeaveType] = useState("annual");
+  const [newMatrixLeaveStart, setNewMatrixLeaveStart] = useState("");
+  const [newMatrixLeaveEnd, setNewMatrixLeaveEnd] = useState("");
+  const [newMatrixLeaveReason, setNewMatrixLeaveReason] = useState("");
 
   // Query / Search / Filter properties
   const [searchText, setSearchText] = useState("");
@@ -164,6 +201,275 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
     // Update raw JSON preview structure to match
     setNewDocDataJson(JSON.stringify(selDefaults, null, 2));
   }, [selectedCollection]);
+
+  // Real-time listener for the User Entity Matrix
+  useEffect(() => {
+    if (!db) return;
+
+    const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
+      setAllUsers(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Users subscription error:", error));
+
+    const unsubDocs = onSnapshot(collection(db, "documents"), (snapshot) => {
+      setAllDocs(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Documents subscription error:", error));
+
+    const unsubOt = onSnapshot(collection(db, "overtime_clock_records"), (snapshot) => {
+      setAllOvertime(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Overtime subscription error:", error));
+
+    const unsubSalary = onSnapshot(collection(db, "salary_advance_requests"), (snapshot) => {
+      setAllSalaryAdvances(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Salary advances subscription error:", error));
+
+    const unsubLeaves = onSnapshot(collection(db, "leave_requests"), (snapshot) => {
+      setAllLeaveRequests(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Leave requests subscription error:", error));
+
+    const unsubContracts = onSnapshot(collection(db, "contracts"), (snapshot) => {
+      setAllContracts(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (error) => console.warn("Contracts subscription error:", error));
+
+    return () => {
+      unsubUsers();
+      unsubDocs();
+      unsubOt();
+      unsubSalary();
+      unsubLeaves();
+      unsubContracts();
+    };
+  }, [db]);
+
+  // Seeding full system setup for instant playground validation
+  const handleSeedMatrixData = async () => {
+    try {
+      setStatusMessage(null);
+      // 1. Seed Users
+      const usersData: Record<string, any> = {
+        user_01: { name: "John Mwangi", email: "john.mwangi@safihub.io", role: "Software Engineer", status: "active", phone: "+254 712 345678" },
+        user_02: { name: "Mary Wambui", email: "mary.wambui@safihub.io", role: "HR Lead", status: "active", phone: "+254 722 987654" },
+        user_03: { name: "Abdi Ibrahim", email: "abdi.ibrahim@safihub.io", role: "Operation Lead", status: "active", phone: "+254 733 456123" },
+        user_04: { name: "Jane Koech", email: "jane.koech@safihub.io", role: "Finance Officer", status: "active", phone: "+254 701 555888" },
+        user_05: { name: "David Okoth", email: "david.okoth@safihub.io", role: "Security Engineer", status: "deactivated", phone: "+254 799 111222" },
+      };
+
+      for (const [id, data] of Object.entries(usersData)) {
+        await setDoc(doc(db, "users", id), data);
+      }
+
+      // 2. Seed Contracts
+      const contractsData: Record<string, any> = {
+        contract_01: { employeeId: "user_01", employerId: "mngr_55", position: "Software Engineer", salary: 185000, status: "active" },
+        contract_02: { employeeId: "user_02", employerId: "mngr_55", position: "HR Lead", salary: 140000, status: "active" },
+        contract_03: { employeeId: "user_03", employerId: "mngr_55", position: "Operations Director", salary: 220000, status: "active" },
+        contract_04: { employeeId: "user_04", employerId: "mngr_55", position: "Finance Controller", salary: 160000, status: "active" },
+      };
+
+      for (const [id, data] of Object.entries(contractsData)) {
+        await setDoc(doc(db, "contracts", id), data);
+      }
+
+      // 3. Seed Documents
+      const documentsData: Record<string, any> = {
+        doc_01: { ownerId: "user_01", type: "payslip", title: "May 2026 Payslip - John Mwangi", url: "https://safihub.io/docs/pay_john_05.pdf", status: "verified" },
+        doc_02: { ownerId: "user_02", type: "id_proof", title: "National ID Scan - Mary Wambui", url: "https://safihub.io/docs/id_mary_wambui.pdf", status: "verified" },
+        doc_03: { ownerId: "user_03", type: "contract", title: "Employment Agreement - Abdi Ibrahim", url: "https://safihub.io/docs/contract_abdi.pdf", status: "verified" },
+      };
+
+      for (const [id, data] of Object.entries(documentsData)) {
+        await setDoc(doc(db, "documents", id), data);
+      }
+
+      // 4. Seed Overtime Logs
+      const overtimeData: Record<string, any> = {
+        ot_01: { employeeId: "user_01", hours: 8, description: "Critical database backup transition", status: "approved", date: "2026-06-10" },
+        ot_02: { employeeId: "user_02", hours: 4, description: "Off-hours staff reviews alignment", status: "pending", date: "2026-06-15" },
+        ot_03: { employeeId: "user_04", hours: 6, description: "End of year financial balancing", status: "approved", date: "2026-06-12" },
+      };
+
+      for (const [id, data] of Object.entries(overtimeData)) {
+        await setDoc(doc(db, "overtime_clock_records", id), data);
+      }
+
+      // 5. Seed Salary Advances
+      const salaryAdvancesData: Record<string, any> = {
+        adv_01: { employeeId: "user_01", amount: 45000, disbursementDate: "2026-06-25", justification: "Family emergency medical bill", status: "pending" },
+        adv_02: { employeeId: "user_02", amount: 20000, disbursementDate: "2026-06-22", justification: "School fee payment structure", status: "approved" },
+        adv_03: { employeeId: "user_04", amount: 35000, disbursementDate: "2026-06-26", justification: "Vehicle unexpected repair cost", status: "rejected" },
+      };
+
+      for (const [id, data] of Object.entries(salaryAdvancesData)) {
+        await setDoc(doc(db, "salary_advance_requests", id), data);
+      }
+
+      // 6. Seed Leave Requests
+      const leaveRequestsData: Record<string, any> = {
+        leave_01: { employeeId: "user_01", leaveType: "annual", startDate: "2026-07-10", endDate: "2026-07-24", reason: "Rest and relaxation in Coast", status: "approved" },
+        leave_02: { employeeId: "user_03", leaveType: "sick", startDate: "2026-06-18", endDate: "2026-06-20", reason: "Standard dental surgery recuperation", status: "pending" },
+        leave_03: { employeeId: "user_04", leaveType: "study", startDate: "2026-08-01", endDate: "2026-08-15", reason: "Chartered accountant module 3 exams", status: "approved" },
+      };
+
+      for (const [id, data] of Object.entries(leaveRequestsData)) {
+        await setDoc(doc(db, "leave_requests", id), data);
+      }
+
+      onLog({
+        dbType: "firestore",
+        operation: "system",
+        path: "database/seeding",
+        status: "success",
+        details: "Batch loaded full sandbox system setup with users, contracts, docs, leaves, overtime and salary advances.",
+      });
+
+      setStatusMessage({ type: "success", msg: "Safihub aggregate playground seed data created successfully!" });
+    } catch (err: any) {
+      setStatusMessage({ type: "error", msg: `Database seed failed: ${err.message}` });
+    }
+  };
+
+  // Matrix generic CRUD wrappers
+  const handleMatrixDeleteDocOfCollection = async (colName: string, docId: string) => {
+    if (!confirm(`Are you sure you want to permanently delete this record [${docId}] from /${colName}?`)) return;
+    const docPath = `${colName}/${docId}`;
+    try {
+      await deleteDoc(doc(db, colName, docId));
+      onLog({
+        dbType: "firestore",
+        operation: "delete",
+        path: docPath,
+        status: "success",
+        details: `Deleted aggregate matrix record from collection /${colName}`,
+      });
+      setStatusMessage({ type: "success", msg: `Deleted record successfully.` });
+    } catch (err: any) {
+      onLog({
+        dbType: "firestore",
+        operation: "delete",
+        path: docPath,
+        status: "error",
+        details: err.message,
+      });
+      setStatusMessage({ type: "error", msg: `Failed to delete: ${err.message}` });
+    }
+  };
+
+  const handleMatrixChangeStatusOfCollection = async (colName: string, docId: string, value: string) => {
+    const docPath = `${colName}/${docId}`;
+    try {
+      await updateDoc(doc(db, colName, docId), { status: value, updatedAt: new Date().toISOString() });
+      onLog({
+        dbType: "firestore",
+        operation: "update",
+        path: docPath,
+        status: "success",
+        details: `Saved decision: Status set to ${value.toUpperCase()}`,
+      });
+      setStatusMessage({ type: "success", msg: `Updated state to "${value}" successfully.` });
+    } catch (err: any) {
+      onLog({
+        dbType: "firestore",
+        operation: "update",
+        path: docPath,
+        status: "error",
+        details: err.message,
+      });
+      setStatusMessage({ type: "error", msg: `Failed to update status: ${err.message}` });
+    }
+  };
+
+  const handleMatrixCreateRecordForUser = async (colName: string, payload: Record<string, any>) => {
+    const docId = `doc_${Date.now()}_${Math.random().toString(36).substring(3, 7)}`;
+    const docPath = `${colName}/${docId}`;
+    try {
+      await setDoc(doc(db, colName, docId), {
+        ...payload,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      onLog({
+        dbType: "firestore",
+        operation: "create",
+        path: docPath,
+        status: "success",
+        details: `Created new linked ledger item in /${colName}`,
+      });
+      setStatusMessage({ type: "success", msg: `Successfully added record under owner registry.` });
+    } catch (err: any) {
+      onLog({
+        dbType: "firestore",
+        operation: "create",
+        path: docPath,
+        status: "error",
+        details: err.message,
+      });
+      setStatusMessage({ type: "error", msg: `Failed to create item: ${err.message}` });
+    }
+  };
+
+  const handleMatrixAddUserAndContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserName.trim() || !newUserEmail.trim()) {
+      setStatusMessage({ type: "error", msg: "Please enter both User Name and Email." });
+      return;
+    }
+
+    const userId = `user_${Date.now().toString().substring(8)}`;
+    const userPath = `users/${userId}`;
+    const contractId = `contract_${Date.now().toString().substring(8)}`;
+
+    try {
+      // Create user entry
+      await setDoc(doc(db, "users", userId), {
+        name: newUserName.trim(),
+        email: newUserEmail.trim(),
+        role: newUserRole,
+        phone: newUserPhone.trim() || "N/A",
+        status: "active"
+      });
+
+      // Create zeroed contract entry
+      await setDoc(doc(db, "contracts", contractId), {
+        employeeId: userId,
+        employerId: "mngr_5ss",
+        position: newUserRole,
+        salary: 120000,
+        status: "active"
+      });
+
+      onLog({
+        dbType: "firestore",
+        operation: "create",
+        path: userPath,
+        status: "success",
+        details: `Registered User [${userId}] and matching active employment assignment contracts.`,
+      });
+
+      setStatusMessage({ type: "success", msg: `Successfully registered ${newUserName} as employee.` });
+      setNewUserName("");
+      setNewUserEmail("");
+      setNewUserPhone("");
+      setIsAddingUser(false);
+    } catch (err: any) {
+      setStatusMessage({ type: "error", msg: `Employee creation failed: ${err.message}` });
+    }
+  };
+
+  const handleMatrixUpdateUserField = async (userId: string, fieldKey: string, value: any) => {
+    const docPath = `users/${userId}`;
+    try {
+      await updateDoc(doc(db, "users", userId), { [fieldKey]: value });
+      onLog({
+        dbType: "firestore",
+        operation: "update",
+        path: docPath,
+        status: "success",
+        details: `Updated user record attribute [${fieldKey}]`,
+      });
+      setStatusMessage({ type: "success", msg: `Employee record synchronized successfully.` });
+    } catch (err: any) {
+      setStatusMessage({ type: "error", msg: `Failed to update employee details: ${err.message}` });
+    }
+  };
 
   // Live Firebase snapshot monitor
   useEffect(() => {
@@ -1095,43 +1401,62 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
       {/* Sidebar: Collections & View Settings */}
       <div className="lg:col-span-3 space-y-4">
         
-        {/* Layout Mode Switcher (Clean Human-Friendly Board vs Technical debugger) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
-          <span className="text-[9px] font-bold text-slate-400 uppercase font-sans block mb-2 px-1 tracking-wider">
+        {/* Layout Mode Switcher (Aggregated Matrix vs Friendly Board vs Technical debugger) */}
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm select-none">
+          <span className="text-[9.5px] font-extrabold text-slate-400 uppercase font-sans block mb-2 px-1 tracking-wider">
             Workspace Mode
           </span>
-          <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-100 gap-1">
+          <div className="flex flex-col gap-1.5">
+            <button 
+              onClick={() => {
+                setViewMode("matrix");
+                setSelectedDocId(null);
+              }}
+              className={`w-full py-2 px-3 rounded-xl text-xs font-sans font-bold transition-all flex items-center gap-2 cursor-pointer border ${
+                viewMode === "matrix" 
+                  ? "bg-blue-600 text-white border-blue-600 shadow-sm font-extrabold" 
+                  : "bg-slate-50/70 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-slate-200/40"
+              }`}
+              id="matrix_mode_toggle"
+              type="button"
+            >
+              <FileSpreadsheet className={`w-3.5 h-3.5 shrink-0 ${viewMode === "matrix" ? "text-emerald-300" : "text-emerald-600"}`} />
+              <span>User records matrix</span>
+              <span className={`ml-auto text-[8.5px] font-extrabold uppercase px-1.5 py-0.5 rounded-full ${viewMode === "matrix" ? "bg-white/20 text-white" : "bg-blue-50 text-blue-700"}`}>Live</span>
+            </button>
+
             <button 
               onClick={() => {
                 setViewMode("friendly");
                 setSelectedDocId(null);
               }}
-              className={`flex-1 py-1.5 rounded-lg text-[11px] font-sans font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`w-full py-2 px-3 rounded-xl text-xs font-sans font-bold transition-all flex items-center gap-2 cursor-pointer border ${
                 viewMode === "friendly" 
-                  ? "bg-white text-blue-700 shadow-sm border border-slate-200/50" 
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-blue-600 text-white border-blue-600 shadow-sm font-extrabold" 
+                  : "bg-slate-50/70 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-slate-200/40"
               }`}
               id="friendly_mode_toggle"
               type="button"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              Manager view
+              <Sparkles className={`w-3.5 h-3.5 shrink-0 ${viewMode === "friendly" ? "text-amber-300" : "text-amber-500"}`} />
+              <span>Manager index board</span>
             </button>
+
             <button 
               onClick={() => {
                 setViewMode("developer");
                 setSelectedDocId(null);
               }}
-              className={`flex-1 py-1.5 rounded-lg text-[11px] font-sans font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`w-full py-2 px-3 rounded-xl text-xs font-sans font-bold transition-all flex items-center gap-2 cursor-pointer border ${
                 viewMode === "developer" 
-                  ? "bg-white text-slate-800 shadow-sm border border-slate-200/50" 
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-blue-600 text-white border-blue-600 shadow-sm font-extrabold" 
+                  : "bg-slate-50/70 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border-slate-200/40"
               }`}
               id="dev_mode_toggle"
               type="button"
             >
-              <Terminal className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              Power user
+              <Terminal className={`w-3.5 h-3.5 shrink-0 ${viewMode === "developer" ? "text-blue-200" : "text-blue-600"}`} />
+              <span>Power user inspector</span>
             </button>
           </div>
         </div>
@@ -1297,7 +1622,744 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
       <div className="lg:col-span-9 space-y-4 flex flex-col h-full">
         
         {/* Friendly Board View (The centerpiece designed specifically for managers or non-technical support personnel) */}
-        {viewMode === "friendly" ? (
+        {viewMode === "matrix" ? (
+          <div className="bg-white border border-slate-200 rounded-2xl flex flex-col min-h-[520px] shadow-sm overflow-hidden flex-1 animate-fade-in" id="matrix_operations_board">
+            
+            {/* Header controls pane */}
+            <div className="p-4 px-5 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row md:items-center md:justify-between gap-3 select-none">
+              <div>
+                <h3 className="font-sans font-extrabold text-sm text-slate-800 flex items-center gap-2">
+                  <span className="bg-emerald-100 text-emerald-805 p-1 rounded-md">
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                  </span>
+                  SAFIHUB EMPLOYEE ENTITY MATRIX
+                </h3>
+                <p className="text-[11px] text-slate-400 font-sans mt-0.5 font-medium">Real-time aggregate ledger matching users to contracts, docs, leaves, overtime, and salary advances</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Advanced search box */}
+                <div className="relative shrink-0 w-full sm:w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search employees..."
+                    value={matrixSearchQuery}
+                    onChange={(e) => setMatrixSearchQuery(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 text-slate-800 rounded-xl text-xs font-sans placeholder-slate-400 focus:outline-none focus:border-blue-400 font-medium"
+                  />
+                  {matrixSearchQuery && (
+                    <button onClick={() => setMatrixSearchQuery("")} className="absolute right-2 top-2 text-slate-400 hover:text-slate-650">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={matrixRoleFilter}
+                  onChange={(e) => setMatrixRoleFilter(e.target.value)}
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-sans text-slate-700 select-none outline-none cursor-pointer font-bold"
+                >
+                  <option value="all">🛡️ All Roles</option>
+                  <option value="Software Engineer">Software Engineer</option>
+                  <option value="HR Lead">HR Lead</option>
+                  <option value="Operation Lead">Operation Lead</option>
+                  <option value="Finance Officer">Finance Officer</option>
+                  <option value="Security Engineer">Security Engineer</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleSeedMatrixData}
+                  className="px-2.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-sans font-bold flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-yellow-300 animate-spin" />
+                  Seed Registry
+                </button>
+
+                <button
+                  onClick={() => setIsAddingUser(!isAddingUser)}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-550 text-white rounded-xl text-xs font-sans font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Employee
+                </button>
+              </div>
+            </div>
+
+            {/* Matrix Employee Add Slider */}
+            {isAddingUser && (
+              <form onSubmit={handleMatrixAddUserAndContract} className="p-4 bg-blue-50/45 border-b border-blue-100 grid grid-cols-1 sm:grid-cols-4 gap-3.5 animate-slide-down">
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Full Name</span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. John Mwangi"
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl focus:outline-none font-medium text-slate-700"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Email Address</span>
+                  <input
+                    type="email"
+                    required
+                    placeholder="e.g. john.mwangi@safihub.io"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl focus:outline-none font-medium text-slate-700"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Role Designation</span>
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl font-medium text-slate-700 cursor-pointer"
+                  >
+                    <option value="Software Engineer">Software Engineer</option>
+                    <option value="HR Lead">HR Lead</option>
+                    <option value="Operation Lead">Operation Lead</option>
+                    <option value="Finance Officer">Finance Officer</option>
+                    <option value="Security Engineer">Security Engineer</option>
+                  </select>
+                </div>
+                <div className="space-y-1 flex flex-col justify-end">
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="flex-1 py-1.5 bg-blue-600 hover:bg-blue-550 text-white rounded-xl text-xs font-sans font-bold transition cursor-pointer"
+                    >
+                      Save Employee
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingUser(false)}
+                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-250 text-slate-700 rounded-xl text-xs font-sans font-bold transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {/* Main Table View */}
+            <div className="flex-1 overflow-x-auto min-h-[400px]">
+              {allUsers.length === 0 ? (
+                <div className="py-20 text-center text-slate-400 flex flex-col items-center justify-center gap-4 max-w-sm mx-auto select-none">
+                  <div className="p-3 bg-slate-50 border border-slate-150 rounded-full text-slate-400">
+                    <FileSpreadsheet className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-extrabold text-slate-750">Employee Registry Empty</p>
+                    <p className="text-xs text-slate-450 leading-relaxed font-sans">
+                      Seed the registry package or register a fresh employee above using our integrated Guided Ledger Creator.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <table className="min-w-full divide-y divide-slate-100 text-left font-sans text-xs">
+                  <thead className="bg-slate-50 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider sticky top-0 z-10 select-none">
+                    <tr>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Employee info</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Contract Details</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Statutory Docs</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Leave Requests</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Clocked Overtime</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80">Salary Advance</th>
+                      <th className="px-5 py-3.5 bg-slate-50/80 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {allUsers
+                      .filter(u => {
+                        const searchMath = (u.name || "").toLowerCase().includes(matrixSearchQuery.toLowerCase()) || 
+                                           (u.email || "").toLowerCase().includes(matrixSearchQuery.toLowerCase());
+                        const roleMatch = matrixRoleFilter === "all" || u.role === matrixRoleFilter;
+                        return searchMath && roleMatch;
+                      })
+                      .map(u => {
+                        // Aggregate matching entities in real time
+                        const userContracts = allContracts.filter(c => c.employeeId === u.id);
+                        const userDocs = allDocs.filter(d => d.ownerId === u.id);
+                        const userOt = allOvertime.filter(o => o.employeeId === u.id);
+                        const userAdvances = allSalaryAdvances.filter(s => s.employeeId === u.id);
+                        const userLeaves = allLeaveRequests.filter(l => l.employeeId === u.id);
+
+                        const activeContract = userContracts.find(c => c.status === "active") || userContracts[0];
+                        const approvedOtHours = userOt.filter(o => o.status === "approved").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+                        const pendingOtHours = userOt.filter(o => o.status === "pending").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+                        const leavesApproved = userLeaves.filter(l => l.status === "approved").length;
+                        const leavesPending = userLeaves.filter(l => l.status === "pending").length;
+                        const advancesPendingAmount = userAdvances.filter(a => a.status === "pending").reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+                        const advancesTotalAmount = userAdvances.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+
+                        return (
+                          <React.Fragment key={u.id}>
+                            <tr 
+                              onClick={() => {
+                                setExpandedUserRowId(expandedUserRowId === u.id ? null : u.id);
+                                if (!matrixActiveTabMap[u.id]) {
+                                  setMatrixActiveTabMap(prev => ({ ...prev, [u.id]: "docs" }));
+                                }
+                              }}
+                              className={`hover:bg-slate-50/75 transition-colors group cursor-pointer ${expandedUserRowId === u.id ? "bg-blue-50/30" : ""}`}
+                            >
+                              {/* 1. Employee Info */}
+                              <td className="px-5 py-4 whitespace-nowrap">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 rounded-full bg-slate-100 ring-2 ring-slate-200/45 flex items-center justify-center font-extrabold text-slate-700 shrink-0 capitalize text-xs">
+                                    {(u.name || u.email || "?")[0]}
+                                  </div>
+                                  <div>
+                                    <span className="font-extrabold text-slate-800 block text-xs group-hover:text-blue-600 transition-colors">
+                                      {u.name || "Unnamed Employee"}
+                                    </span>
+                                    <span className="text-[10px] text-slate-450 font-medium block">
+                                      {u.email}
+                                    </span>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* 2. Contract details */}
+                              <td className="px-5 py-4 whitespace-nowrap">
+                                {activeContract ? (
+                                  <div>
+                                    <span className="font-bold text-slate-705 block text-xs">
+                                      {activeContract.position || u.role}
+                                    </span>
+                                    <span className="text-[10px] text-emerald-600 font-mono font-bold block">
+                                      KES {Number(activeContract.salary || 0).toLocaleString()}/mo
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <span className="font-semibold text-slate-400 block italic">No Active Contract</span>
+                                    <button 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleMatrixCreateRecordForUser("contracts", {
+                                          employeeId: u.id,
+                                          employerId: "mngr_5ss",
+                                          position: u.role || "Software Engineer",
+                                          salary: 120000,
+                                          status: "active"
+                                        });
+                                      }}
+                                      className="text-[9.5px] font-bold text-blue-600 hover:underline inline-block mt-0.5"
+                                    >
+                                      + Provision automatic contract
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* 3. Documents */}
+                              <td className="px-5 py-4 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-slate-200 rounded-full bg-slate-50 text-[10px] font-extrabold text-slate-700">
+                                  📂 {userDocs.length} {userDocs.length === 1 ? "doc" : "docs"}
+                                </span>
+                              </td>
+
+                              {/* 4. Leave Status */}
+                              <td className="px-5 py-4 whitespace-nowrap font-medium text-slate-650">
+                                <div className="space-y-0.5 font-sans">
+                                  {userLeaves.length > 0 ? (
+                                    <>
+                                      <span className="text-[10px] block font-bold text-slate-705">Requests: {userLeaves.length}</span>
+                                      <div className="flex gap-1.5 text-[9px] font-bold">
+                                        <span className="text-emerald-600">● {leavesApproved} Approved</span>
+                                        <span className="text-amber-500">● {leavesPending} Pending</span>
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <span className="text-slate-400 text-[10px] italic">No leave requested</span>
+                                  )}
+                                </div>
+                              </td>
+
+                              {/* 5. Overtime */}
+                              <td className="px-5 py-4 whitespace-nowrap">
+                                <span className={`inline-flex flex-col text-[10px] ${approvedOtHours + pendingOtHours > 0 ? "text-slate-800" : "text-slate-400"}`}>
+                                  <span className="font-bold">⏱️ {approvedOtHours + pendingOtHours} hrs</span>
+                                  {pendingOtHours > 0 && (
+                                    <span className="text-[9px] text-amber-600 font-extrabold">({pendingOtHours} pending)</span>
+                                  )}
+                                </span>
+                              </td>
+
+                              {/* 6. Salary advance */}
+                              <td className="px-5 py-4 whitespace-nowrap">
+                                {userAdvances.length > 0 ? (
+                                  <div>
+                                    <span className="font-bold text-slate-705 block">KES {advancesTotalAmount.toLocaleString()}</span>
+                                    {advancesPendingAmount > 0 && (
+                                      <span className="text-[9px] font-bold text-amber-600 block transition">
+                                        Pending KES {advancesPendingAmount.toLocaleString()}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400 text-[10px] italic font-sans">None requested</span>
+                                )}
+                              </td>
+
+                              {/* 7. Toggle Actions */}
+                              <td className="px-5 py-4 whitespace-nowrap text-center">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedUserRowId(expandedUserRowId === u.id ? null : u.id);
+                                    if (!matrixActiveTabMap[u.id]) {
+                                      setMatrixActiveTabMap(prev => ({ ...prev, [u.id]: "docs" }));
+                                    }
+                                  }}
+                                  className="p-1 px-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 rounded-lg text-[10px] font-sans font-bold transition-all cursor-pointer inline-flex items-center gap-1 select-none"
+                                >
+                                  <span>{expandedUserRowId === u.id ? "Close Details" : "View Details"}</span>
+                                  <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${expandedUserRowId === u.id ? "rotate-180" : ""}`} />
+                                </button>
+                              </td>
+                            </tr>
+
+                            {/* Nested expanded row display containing specific aggregates tabs */}
+                            {expandedUserRowId === u.id && (
+                              <tr>
+                                <td colSpan={7} className="p-4 bg-slate-50/60 border-t border-b border-slate-205">
+                                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm max-w-4xl mx-auto flex flex-col md:flex-row gap-5">
+                                    
+                                    {/* Sidebar Panel Summary */}
+                                    <div className="md:w-1/3 border-r border-slate-100 md:pr-4 flex flex-col justify-between">
+                                      <div className="space-y-4">
+                                        <div className="flex items-center gap-3">
+                                          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-105 flex items-center justify-center text-lg font-bold font-mono text-blue-700 select-none">
+                                            👤
+                                          </div>
+                                          <div>
+                                            <h4 className="font-extrabold text-slate-800 text-xs select-all">{u.name}</h4>
+                                            <span className="text-[10px] font-bold text-slate-400 uppercase select-none">{activeContract?.position || u.role}</span>
+                                          </div>
+                                        </div>
+
+                                        <div className="space-y-2 text-[10.5px] border-t border-b border-slate-100 py-3 select-text">
+                                          <div className="flex justify-between">
+                                            <span className="text-slate-400 font-medium">Clearance Designation:</span>
+                                            <span className="text-slate-800 font-extrabold capitalize">{u.role}</span>
+                                          </div>
+                                          <div className="flex justify-between">
+                                            <span className="text-slate-400 font-medium">Communication Channel:</span>
+                                            <span className="text-slate-800 font-extrabold">{u.email}</span>
+                                          </div>
+                                          <div className="flex justify-between">
+                                            <span className="text-slate-400 font-medium">Phone parameter:</span>
+                                            <span className="text-slate-800 font-mono font-bold">{u.phone || "N/A"}</span>
+                                          </div>
+                                          <div className="flex justify-between items-center">
+                                            <span className="text-slate-400 font-medium">Operational status:</span>
+                                            <select
+                                              value={u.status || "active"}
+                                              onChange={(e) => handleMatrixUpdateUserField(u.id, "status", e.target.value)}
+                                              className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-700 cursor-pointer"
+                                            >
+                                              <option value="active">🟢 Active</option>
+                                              <option value="deactivated">🔴 Deactivated</option>
+                                            </select>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="pt-4 flex gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMatrixDeleteDocOfCollection("users", u.id)}
+                                          className="p-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-100 text-rose-600 hover:text-rose-700 rounded-lg text-[10px] font-sans font-bold transition flex items-center justify-center gap-1 flex-1 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3 h-3" /> De-register Employee
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* Tabs content container */}
+                                    <div className="flex-1 md:pl-2">
+                                      <div className="flex border-b border-slate-150 gap-1.5 text-[11px] font-sans font-bold text-slate-500 mb-4 select-none">
+                                        {(["docs", "overtime", "salary", "leaves"] as const).map((tab) => {
+                                          const labels = { docs: "Documents", overtime: "Overtime Logs", salary: "Salary Advances", leaves: "Leave Planner" };
+                                          const counts = { docs: userDocs.length, overtime: userOt.length, salary: userAdvances.length, leaves: userLeaves.length };
+                                          const currentTab = matrixActiveTabMap[u.id] || "docs";
+                                          return (
+                                            <button
+                                              key={tab}
+                                              type="button"
+                                              onClick={() => setMatrixActiveTabMap(prev => ({ ...prev, [u.id]: tab }))}
+                                              className={`pb-2 px-1 transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
+                                                currentTab === tab 
+                                                  ? "border-blue-600 text-blue-700 font-extrabold" 
+                                                  : "border-transparent hover:text-slate-800"
+                                              }`}
+                                            >
+                                              <span>{labels[tab]}</span>
+                                              <span className={`text-[9px] px-1.5 rounded-full font-bold leading-none py-0.5 ${currentTab === tab ? "bg-blue-100 text-blue-700 font-extrabold" : "bg-slate-100 text-slate-500"}`}>
+                                                {counts[tab]}
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+
+                                      {/* Document Tab Content */}
+                                      {(matrixActiveTabMap[u.id] || "docs") === "docs" && (
+                                        <div className="space-y-4">
+                                          {/* Mini form to add doc */}
+                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                            <div className="sm:col-span-5">
+                                              <input
+                                                type="text"
+                                                placeholder="Document Title (e.g. May payslip)"
+                                                value={newMatrixDocTitle}
+                                                onChange={(e) => setNewMatrixDocTitle(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none font-medium"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-4">
+                                              <input
+                                                type="text"
+                                                placeholder="Doc URL (https://...)"
+                                                value={newMatrixDocUrl}
+                                                onChange={(e) => setNewMatrixDocUrl(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none font-medium"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-3">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (!newMatrixDocTitle.trim()) return;
+                                                  handleMatrixCreateRecordForUser("documents", {
+                                                    ownerId: u.id,
+                                                    title: newMatrixDocTitle.trim(),
+                                                    url: newMatrixDocUrl.trim() || `https://safihub.io/docs/manual_${Date.now()}.pdf`,
+                                                    type: "payslip",
+                                                    status: "verified"
+                                                  });
+                                                  setNewMatrixDocTitle("");
+                                                  setNewMatrixDocUrl("");
+                                                }}
+                                                className="w-full py-1 bg-blue-605 hover:bg-blue-700 text-white font-extrabold text-[10px] rounded-lg transition text-center cursor-pointer"
+                                              >
+                                                + Add Doc
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Documents List */}
+                                          <div className="space-y-2 max-h-[180px] overflow-y-auto">
+                                            {userDocs.length === 0 ? (
+                                              <p className="text-center py-6 text-slate-400 italic text-[11px]">No uploaded documents attached.</p>
+                                            ) : (
+                                              userDocs.map(doc => (
+                                                <div key={doc.id} className="p-2.5 bg-white border border-slate-150 rounded-xl flex items-center justify-between text-[11px]">
+                                                  <div>
+                                                    <span className="font-extrabold text-slate-800 block">{doc.title}</span>
+                                                    <a href={doc.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline text-[9.5px] truncate max-w-[200px] block font-mono font-bold mt-0.5">
+                                                      {doc.url}
+                                                    </a>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                    <select
+                                                      value={doc.status || "verified"}
+                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("documents", doc.id, e.target.value)}
+                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-700 cursor-pointer"
+                                                    >
+                                                      <option value="verified">🟢 Verified</option>
+                                                      <option value="pending">🟡 Pending</option>
+                                                      <option value="rejected">🔴 Rejected</option>
+                                                    </select>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleMatrixDeleteDocOfCollection("documents", doc.id)}
+                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                                    >
+                                                      <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* Overtime Tab Content */}
+                                      {(matrixActiveTabMap[u.id] || "docs") === "overtime" && (
+                                        <div className="space-y-4">
+                                          {/* Add Overtime Log Form */}
+                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                            <div className="sm:col-span-3">
+                                              <input
+                                                type="number"
+                                                placeholder="Hours"
+                                                value={newMatrixOtHours}
+                                                onChange={(e) => setNewMatrixOtHours(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-6">
+                                              <input
+                                                type="text"
+                                                placeholder="Description remarks..."
+                                                value={newMatrixOtDesc}
+                                                onChange={(e) => setNewMatrixOtDesc(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-3">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (!newMatrixOtHours) return;
+                                                  handleMatrixCreateRecordForUser("overtime_clock_records", {
+                                                    employeeId: u.id,
+                                                    hours: Number(newMatrixOtHours) || 0,
+                                                    description: newMatrixOtDesc.trim() || "Extra shift hours",
+                                                    date: new Date().toISOString().split("T")[0],
+                                                    status: "pending"
+                                                  });
+                                                  setNewMatrixOtHours("");
+                                                  setNewMatrixOtDesc("");
+                                                }}
+                                                className="w-full py-1 bg-blue-600 hover:bg-blue-550 text-white font-extrabold text-[10px] rounded-lg transition text-center cursor-pointer"
+                                              >
+                                                Log hours
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Overtime Logs List */}
+                                          <div className="space-y-2 max-h-[180px] overflow-y-auto">
+                                            {userOt.length === 0 ? (
+                                              <p className="text-center py-6 text-slate-400 italic text-[11px]">No overtime clock records listed.</p>
+                                            ) : (
+                                              userOt.map(ot => (
+                                                <div key={ot.id} className="p-2.5 bg-white border border-slate-150 rounded-xl flex items-center justify-between text-[11px]">
+                                                  <div>
+                                                    <span className="font-extrabold text-slate-850 block">{ot.hours} Hours • {ot.date || "Today"}</span>
+                                                    <span className="text-[10px] text-slate-500 block mt-0.5">"{ot.description}"</span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                    <select
+                                                      value={ot.status || "pending"}
+                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("overtime_clock_records", ot.id, e.target.value)}
+                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-700 cursor-pointer"
+                                                    >
+                                                      <option value="pending">🟡 Pending</option>
+                                                      <option value="approved">🟢 Approved</option>
+                                                      <option value="rejected">🔴 Rejected</option>
+                                                    </select>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleMatrixDeleteDocOfCollection("overtime_clock_records", ot.id)}
+                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                                    >
+                                                      <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* Salary Advances Tab Content */}
+                                      {(matrixActiveTabMap[u.id] || "docs") === "salary" && (
+                                        <div className="space-y-4">
+                                          {/* Salary Advance Mini-Form */}
+                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                            <div className="sm:col-span-3">
+                                              <input
+                                                type="number"
+                                                placeholder="KES Amount"
+                                                value={newMatrixAdvAmount}
+                                                onChange={(e) => setNewMatrixAdvAmount(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none font-bold text-slate-800"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-6">
+                                              <input
+                                                type="text"
+                                                placeholder="Reason Justification..."
+                                                value={newMatrixAdvJust}
+                                                onChange={(e) => setNewMatrixAdvJust(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none"
+                                              />
+                                            </div>
+                                            <div className="sm:col-span-3">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (!newMatrixAdvAmount) return;
+                                                  handleMatrixCreateRecordForUser("salary_advance_requests", {
+                                                    employeeId: u.id,
+                                                    amount: Number(newMatrixAdvAmount) || 0,
+                                                    justification: newMatrixAdvJust.trim() || "Unspecified personal emergency",
+                                                    disbursementDate: new Date(Date.now() + 3600000 * 24 * 7).toISOString().split("T")[0],
+                                                    status: "pending"
+                                                  });
+                                                  setNewMatrixAdvAmount("");
+                                                  setNewMatrixAdvJust("");
+                                                }}
+                                                className="w-full py-1 bg-blue-600 hover:bg-blue-550 text-white font-extrabold text-[10px] rounded-lg transition text-center cursor-pointer"
+                                              >
+                                                File Advance
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Salary Advances List */}
+                                          <div className="space-y-2 max-h-[180px] overflow-y-auto">
+                                            {userAdvances.length === 0 ? (
+                                              <p className="text-center py-6 text-slate-400 italic text-[11px]">No advances filed yet.</p>
+                                            ) : (
+                                              userAdvances.map(adv => (
+                                                <div key={adv.id} className="p-2.5 bg-white border border-slate-150 rounded-xl flex items-center justify-between text-[11px]">
+                                                  <div>
+                                                    <span className="font-extrabold text-slate-808 block">KES {Number(adv.amount).toLocaleString()}</span>
+                                                    <span className="text-[10px] text-slate-500 block mt-0.5">"{adv.justification}" • Pay Date: {adv.disbursementDate || "N/A"}</span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                    <select
+                                                      value={adv.status || "pending"}
+                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("salary_advance_requests", adv.id, e.target.value)}
+                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-705 cursor-pointer"
+                                                    >
+                                                      <option value="pending">🟡 Pending</option>
+                                                      <option value="approved">🟢 Approved</option>
+                                                      <option value="rejected">🔴 Rejected</option>
+                                                    </select>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleMatrixDeleteDocOfCollection("salary_advance_requests", adv.id)}
+                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                                    >
+                                                      <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* Leave Tab Content */}
+                                      {(matrixActiveTabMap[u.id] || "docs") === "leaves" && (
+                                        <div className="space-y-4">
+                                          {/* Leave request form */}
+                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                            <div>
+                                              <select
+                                                value={newMatrixLeaveType}
+                                                onChange={(e) => setNewMatrixLeaveType(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none text-slate-700 font-bold cursor-pointer"
+                                              >
+                                                <option value="annual">🌴 Annual</option>
+                                                <option value="sick">🤒 Sick</option>
+                                                <option value="study">📚 Study</option>
+                                              </select>
+                                            </div>
+                                            <div>
+                                              <input
+                                                type="date"
+                                                value={newMatrixLeaveStart}
+                                                onChange={(e) => setNewMatrixLeaveStart(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none font-bold text-slate-700"
+                                              />
+                                            </div>
+                                            <div>
+                                              <input
+                                                type="text"
+                                                placeholder="Remarks reason"
+                                                value={newMatrixLeaveReason}
+                                                onChange={(e) => setNewMatrixLeaveReason(e.target.value)}
+                                                className="w-full px-2 py-1 bg-white border border-slate-200 text-[10.5px] rounded-lg focus:outline-none"
+                                              />
+                                            </div>
+                                            <div>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  handleMatrixCreateRecordForUser("leave_requests", {
+                                                    employeeId: u.id,
+                                                    leaveType: newMatrixLeaveType,
+                                                    startDate: newMatrixLeaveStart || new Date().toISOString().split("T")[0],
+                                                    endDate: new Date(Date.now() + 3600000 * 24 * 7).toISOString().split("T")[0],
+                                                    reason: newMatrixLeaveReason.trim() || "Annual family holiday rest",
+                                                    status: "pending"
+                                                  });
+                                                  setNewMatrixLeaveStart("");
+                                                  setNewMatrixLeaveReason("");
+                                                }}
+                                                className="w-full py-1 bg-blue-600 hover:bg-blue-550 text-white font-extrabold text-[10px] rounded-lg transition text-center cursor-pointer"
+                                              >
+                                                Schedule Leave
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Leave requests list */}
+                                          <div className="space-y-2 max-h-[180px] overflow-y-auto">
+                                            {userLeaves.length === 0 ? (
+                                              <p className="text-center py-6 text-slate-400 italic text-[11px]">No leaves requested.</p>
+                                            ) : (
+                                              userLeaves.map(leave => (
+                                                <div key={leave.id} className="p-2.5 bg-white border border-slate-150 rounded-xl flex items-center justify-between text-[11px]">
+                                                  <div>
+                                                    <span className="font-extrabold text-slate-800 capitalize block">{leave.leaveType} Leave</span>
+                                                    <span className="text-[10px] text-slate-500 block mt-0.5">"{leave.reason}" • {leave.startDate} to {leave.endDate}</span>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                    <select
+                                                      value={leave.status || "pending"}
+                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("leave_requests", leave.id, e.target.value)}
+                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-705 cursor-pointer"
+                                                    >
+                                                      <option value="pending">🟡 Pending</option>
+                                                      <option value="approved">🟢 Approved</option>
+                                                      <option value="rejected">🔴 Rejected</option>
+                                                    </select>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleMatrixDeleteDocOfCollection("leave_requests", leave.id)}
+                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                                    >
+                                                      <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        ) : viewMode === "friendly" ? (
           <div className="bg-white border border-slate-200 rounded-2xl flex flex-col min-h-[520px] shadow-sm overflow-hidden flex-1" id="friendly_operations_board">
             
             {/* Header controls pane */}
