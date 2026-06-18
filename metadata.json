@@ -1,0 +1,6 @@
+{
+  "name": "Firebase Database Dashboard",
+  "description": "A real-time dashboard UI for managing, editing, and monitoring data in Cloud Firestore and Realtime Database.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

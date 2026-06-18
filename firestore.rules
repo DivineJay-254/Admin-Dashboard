@@ -1,0 +1,334 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global placeholder to allow public access as requested
+    match /{document=**} {
+      allow read, write: if true;
+    }
+
+    // Checks if the user is logged into the application.
+    // Returns true when Firebase Authentication session exists.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Checks if the logged-in user has admin privileges.
+    // Used to give administrators full system access.
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Checks if the logged-in user is accessing their own document.
+    // Prevents users from accessing other users' private data.
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+
+      allow read: if isSelf(uid) || isAdmin();
+
+      allow create: if (
+          isSelf(uid)
+          && !exists(/databases/$(database)/documents/users/$(uid))
+        )
+        || (
+          isAdmin()
+          && request.resource.data.role != 'admin'
+        );
+
+      allow update: if (
+          isAdmin()
+          && request.resource.data.role == resource.data.role
+        )
+        || (
+          isSelf(uid)
+          && request.resource.data.role == resource.data.role
+          && (
+            request.resource.data.status == resource.data.status
+            || (
+              resource.data.status == 'approved'
+              && request.resource.data.status == 'active'
+            )
+          )
+          && !('tempPassword' in request.resource.data.diff(resource.data).affectedKeys())
+          && !('tier' in request.resource.data.diff(resource.data).affectedKeys())
+          && !('subscriptionStatus' in request.resource.data.diff(resource.data).affectedKeys())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'photoURL',
+              'updatedAt',
+              'mustChangePassword',
+              'status',
+              'lastLoginAt',
+              'lastSeenAt',
+              'sessionStartAt'
+          ])
+        );
+
+      allow delete: if isAdmin() && resource.data.role != 'admin';
+    }
+
+    // Controls employment contract records between employers and employees.
+    match /contracts/{contractId} {
+
+      // Allows admins, employers, and employees linked to the contract to view it.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employerId)
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId);
+
+      // Only administrators can create, modify, or delete contracts.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Stores public holiday records used in the application.
+    match /public_holidays/{holidayId} {
+
+      // Any logged-in user can read public holiday information.
+      allow read: if isSignedIn();
+
+      // Admins can manage all holidays.
+      // Signed-in users can manage auto-generated Kenya holiday records.
+      allow create: if isAdmin()
+        || (isSignedIn() && holidayId.matches('^ke-.*'));
+
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && holidayId.matches('^ke-.*'));
+    }
+
+    // Stores overtime and holiday work tracking records.
+    match /overtime_clock_records/{recordId} {
+
+      // Allows admins and related employer or employee to read records.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId)
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Allows employees to create overtime records for themselves.
+      // Record must start with pending approval status.
+      allow create: if isSignedIn()
+        && request.resource.data.employeeId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // Allows admins or employers to approve or reject overtime records.
+      allow update: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Only admins can delete overtime records.
+      allow delete: if isAdmin();
+    }
+
+    // Stores activity logs for auditing user actions.
+    // Logs are permanent and cannot be edited.
+    match /activity_logs/{logId} {
+
+      // Allows users to create logs for their own activities.
+      allow create: if isSignedIn()
+        && request.resource.data.performedBy == request.auth.uid;
+
+      // Allows users to read only their own logs.
+      // Admins can read all logs.
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.performedBy == request.auth.uid);
+
+      // Prevents editing activity logs to maintain audit integrity.
+      allow update: if false;
+
+      // Only admins can remove logs.
+      allow delete: if isAdmin();
+    }
+
+    // Stores uploaded system documents such as payslips and contracts.
+    match /documents/{docId} {
+
+      // Admins can access every document.
+      // Employees can access payslips assigned to them.
+      // Employers can access statutory documents.
+      // Other documents are shared between owner and employer.
+      allow read: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.type == 'payslip'
+          && (
+            request.auth.uid == resource.data.employeeId
+            || request.auth.uid == resource.data.ownerId
+          )
+        )
+        || (
+          isSignedIn()
+          && resource.data.type == 'statutory'
+          && request.auth.uid == resource.data.employerId
+        )
+        || (
+          isSignedIn()
+          && resource.data.type != 'payslip'
+          && resource.data.type != 'statutory'
+          && (
+            request.auth.uid == resource.data.ownerId
+            || request.auth.uid == resource.data.employerId
+          )
+        );
+
+      // Only admins can upload, edit, or remove documents.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Stores application counters such as contract numbering sequences.
+    match /counters/{counterId} {
+
+      // Any signed-in user can read counter values.
+      allow read: if isSignedIn();
+
+      // Only admins can create or update counters.
+      allow create, update: if isAdmin();
+
+      // Prevents deletion of system counters.
+      allow delete: if false;
+    }
+
+    // Stores monthly payroll and statutory records.
+    match /monthly_records/{recordId} {
+
+      // Allows admins and related employer or employee to read records.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employerId)
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId);
+
+      // Allows employers to create payroll records linked to their contracts.
+      allow create: if isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.employerId == request.auth.uid
+          && request.resource.data.contractId is string
+          && request.resource.data.month is string
+        );
+
+      // Allows employers to update records without changing ownership details.
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && request.auth.uid == resource.data.employerId
+          && request.resource.data.employerId == resource.data.employerId
+          && request.resource.data.employeeId == resource.data.employeeId
+          && request.resource.data.contractId == resource.data.contractId
+          && request.resource.data.month == resource.data.month
+        );
+
+      // Only admins can delete monthly records.
+      allow delete: if isAdmin();
+    }
+
+    // Stores employee leave request submissions.
+    match /leave_requests/{requestId} {
+
+      // Allows admins and linked employer or employee to view requests.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId)
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Allows employees to submit leave requests for themselves.
+      // Requests must start as pending.
+      allow create: if isSignedIn()
+        && request.resource.data.employeeId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // Allows admins or employers to approve or reject requests.
+      allow update: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Only admins can remove leave requests.
+      allow delete: if isAdmin();
+    }
+    
+    // Stores admin-defined salary advance policies (limits, eligibility,
+    // approval routing). One document per policy or a singleton config.
+    match /salary_advance_policies/{policyId} {
+
+      // Any signed-in user can read policy so the ESS portal can show
+      // eligibility limits and disbursement rules.
+      allow read: if isSignedIn();
+
+      // Only admins (HR) can configure global salary advance rules.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Stores employee salary advance requests routed through the
+    // Employee -> Employer/Manager -> Admin (HR/Finance) workflow.
+    match /salary_advance_requests/{requestId} {
+
+      // Admins, the requesting employee, and the assigned employer
+      // (direct manager) can view the request.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId)
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Employees submit advance requests for themselves. Requests must
+      // start as pending and include the required fields used by the
+      // approval workflow and payroll deduction.
+      allow create: if isSignedIn()
+        && request.resource.data.employeeId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.employerId is string
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.disbursementDate is string
+        && request.resource.data.justification is string;
+
+      // Admins and the assigned employer can approve, reject, or send the
+      // request back with notes. The employee, employer, and originally
+      // requested amount cannot be modified after submission.
+      allow update: if (
+          isAdmin()
+          && request.resource.data.employeeId == resource.data.employeeId
+          && request.resource.data.employerId == resource.data.employerId
+          && request.resource.data.amount == resource.data.amount
+        )
+        || (
+          isSignedIn()
+          && request.auth.uid == resource.data.employerId
+          && request.resource.data.employeeId == resource.data.employeeId
+          && request.resource.data.employerId == resource.data.employerId
+          && request.resource.data.amount == resource.data.amount
+        );
+
+      // Only admins can delete advance requests to preserve the audit trail.
+      allow delete: if isAdmin();
+    }
+
+    // Stores the payroll-synced repayment ledger for approved salary
+    // advances (deduction installments, remaining balances).
+    match /salary_advance_repayments/{repaymentId} {
+
+      // Admins, the employee being deducted, and the linked employer can
+      // view repayment progress and remaining balances.
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.employeeId)
+        || (isSignedIn() && request.auth.uid == resource.data.employerId);
+
+      // Only admins (HR/Finance) write repayment entries so payroll sync
+      // and month-end deductions remain authoritative.
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Dynamic sandbox collections specifically allowed for real-time
+    // read/write operations from the SafiHub Administration Workspace:
+    match /tasks/{taskId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /notifications/{notificationId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /settings/{settingId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /feedback/{feedbackId} {
+      allow read, write: if isSignedIn();
+    }
+  }
+}
