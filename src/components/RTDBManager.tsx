@@ -84,6 +84,62 @@ export const RTDBManager: React.FC<RTDBManagerProps> = ({ onLog }) => {
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    const handleTrigger = (e: Event) => {
+      const customEvent = e as CustomEvent<{ format: "csv" | "json" }>;
+      if (!dbData) {
+        alert("No Realtime Database records loaded to export.");
+        return;
+      }
+      
+      const isJson = customEvent.detail && customEvent.detail.format === "json";
+      if (isJson) {
+        const blob = new Blob([JSON.stringify(dbData, null, 2)], { type: "application/json;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `safihub_rtdb_export_${new Date().toISOString().split('T')[0]}.json`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } else {
+        try {
+          const csvRows: string[] = [];
+          if (typeof dbData === "object" && dbData !== null) {
+            const keys = Object.keys(dbData);
+            const headers = ["Path/Key", "Type", "Value"];
+            csvRows.push(headers.join(","));
+            
+            keys.forEach(key => {
+              const val = dbData[key];
+              const typeStr = typeof val;
+              const valStr = typeStr === "object" ? JSON.stringify(val) : String(val);
+              csvRows.push(`"${key.replace(/"/g, '""')}"` + "," + `"${typeStr}"` + "," + `"${valStr.replace(/"/g, '""')}"`);
+            });
+          } else {
+            csvRows.push("Value");
+            csvRows.push(`"${String(dbData).replace(/"/g, '""')}"`);
+          }
+          
+          const blob = new Blob([csvRows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.setAttribute("href", url);
+          link.setAttribute("download", `safihub_rtdb_export_${new Date().toISOString().split('T')[0]}.csv`);
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+        } catch (err: any) {
+          alert(`Failed to convert hierarchical tree to CSV: ${err.message}. Try exporting as JSON.`);
+        }
+      }
+    };
+    window.addEventListener("safihub-export-trigger", handleTrigger);
+    return () => window.removeEventListener("safihub-export-trigger", handleTrigger);
+  }, [dbData]);
+
   const handleToggleNode = (path: string) => {
     setExpandedNodes((prev) => ({
       ...prev,

@@ -10,7 +10,7 @@ import { RTDBManager } from "./components/RTDBManager";
 import { ActivityLog } from "./components/ActivityLog";
 import { ConfigModal } from "./components/ConfigModal";
 import { 
-  Flame, Bolt, RefreshCw, Sparkles, CheckCircle2
+  Flame, Bolt, RefreshCw, Sparkles, CheckCircle2, FileSpreadsheet, Download
 } from "lucide-react";
 
 export default function App() {
@@ -46,6 +46,10 @@ export default function App() {
         ? `Reinitialized client App. Connected to Project ID: ${newConfig.projectId}` 
         : `Hot reload failure: ${res.error}`
     });
+  };
+
+  const triggerExport = (format: "csv" | "json") => {
+    window.dispatchEvent(new CustomEvent("safihub-export-trigger", { detail: { format } }));
   };
 
   // Setup initial status logs
@@ -143,6 +147,32 @@ export default function App() {
             <span className="font-bold font-sans">Open Platform • Shared Access</span>
           </div>
 
+          {/* Export Data buttons segment */}
+          <div className="bg-slate-100 p-1 border border-slate-200 rounded-xl flex items-center shadow-xs select-none">
+            <span className="text-[10px] text-slate-500 font-sans font-bold uppercase tracking-wider px-2 select-none hidden md:inline-block">
+              Export:
+            </span>
+            <button
+              onClick={() => triggerExport("csv")}
+              className="p-1 px-2.5 bg-transparent hover:bg-white text-slate-700 hover:text-emerald-700 rounded-lg transition-all cursor-pointer text-xs font-sans font-bold flex items-center gap-1"
+              title="Export current view dataset as CSV"
+              id="header_export_csv_btn"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>CSV</span>
+            </button>
+            <div className="w-[1px] h-3.5 bg-slate-200 mx-1"></div>
+            <button
+              onClick={() => triggerExport("json")}
+              className="p-1 px-2.5 bg-transparent hover:bg-white text-slate-700 hover:text-blue-700 rounded-lg transition-all cursor-pointer text-xs font-sans font-bold flex items-center gap-1"
+              title="Export current view dataset as JSON"
+              id="header_export_json_btn"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+              <span>JSON</span>
+            </button>
+          </div>
+
           <button
             onClick={() => setIsConfigOpen(true)}
             className="p-2 border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 rounded-xl transition-all cursor-pointer shadow-sm flex items-center gap-1.5 text-xs font-sans font-bold"
@@ -164,25 +194,6 @@ export default function App() {
             <p className="text-xs font-sans text-slate-800 font-bold">Applying credentials configuration...</p>
           </div>
         )}
-
-        {/* Info banner */}
-        <div className="border border-blue-100 bg-blue-50/40 p-3.5 px-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-blue-800 shadow-sm">
-          <div className="flex items-start gap-3">
-            <Sparkles className="w-5 h-5 text-blue-600 shrink-0 mt-0.5 animate-pulse" />
-            <div>
-              <p className="font-bold text-slate-800 text-sm">Workspace Synchronization Channel Active</p>
-              <p className="text-slate-500 leading-normal mt-0.5 select-text font-medium">
-                Live monitoring targets: <span className="font-mono text-[11px] text-blue-755 font-bold">{config.databaseURL || "No Realtime URL specified"}</span>. Modify and inspect documents dynamically below.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => handleConfigUpdate(config)}
-            className="p-1.5 px-3 text-blue-600 hover:text-white border border-blue-200 hover:bg-blue-600 rounded-lg text-[10px] tracking-wide font-sans font-bold transition-all shrink-0 cursor-pointer"
-          >
-            PING TEST RECONNECT
-          </button>
-        </div>
 
         {/* Quick statistics upper grid */}
         <QuickStats

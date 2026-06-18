@@ -1332,66 +1332,227 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
   });
 
   const handleExportCSV = () => {
-    if (filteredDocuments.length === 0) {
-      alert("No data records available to export with current filters.");
-      return;
+    if (viewMode === "matrix") {
+      const filteredUsers = allUsers.filter(u => {
+        const searchMath = (u.name || "").toLowerCase().includes(matrixSearchQuery.toLowerCase()) || 
+                           (u.email || "").toLowerCase().includes(matrixSearchQuery.toLowerCase());
+        const roleMatch = matrixRoleFilter === "all" || u.role === matrixRoleFilter;
+        return searchMath && roleMatch;
+      });
+
+      if (filteredUsers.length === 0) {
+        alert("No employee records matching current matrix filters to export.");
+        return;
+      }
+
+      const headers = [
+        "Employee ID", "Name", "Email", "Role", "Status",
+        "Contract Position", "Contract Salary (KES)",
+        "Documents Attached",
+        "Approved Leave Requests", "Pending Leave Requests",
+        "Approved Overtime Hours", "Pending Overtime Hours",
+        "Total Salary Advances Approved (KES)", "Pending Salary Advances (KES)"
+      ];
+
+      const csvRows = [headers.map(h => `"${h.replace(/"/g, '""')}"`).join(",")];
+
+      filteredUsers.forEach(u => {
+        const userContracts = allContracts.filter(c => c.employeeId === u.id);
+        const userDocs = allDocs.filter(d => d.ownerId === u.id);
+        const userOt = allOvertime.filter(o => o.employeeId === u.id);
+        const userAdvances = allSalaryAdvances.filter(s => s.employeeId === u.id);
+        const userLeaves = allLeaveRequests.filter(l => l.employeeId === u.id);
+
+        const activeContract = userContracts.find(c => c.status === "active") || userContracts[0];
+        const approvedOtHours = userOt.filter(o => o.status === "approved").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+        const pendingOtHours = userOt.filter(o => o.status === "pending").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+        const leavesApproved = userLeaves.filter(l => l.status === "approved").length;
+        const leavesPending = userLeaves.filter(l => l.status === "pending").length;
+        const advancesPendingAmount = userAdvances.filter(a => a.status === "pending").reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+        const advancesTotalAmount = userAdvances.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+
+        const row = [
+          u.id,
+          u.name || "Unnamed Employee",
+          u.email || "",
+          u.role || "",
+          u.status || "active",
+          activeContract?.position || u.role || "",
+          activeContract?.salary || 0,
+          userDocs.length,
+          leavesApproved,
+          leavesPending,
+          approvedOtHours,
+          pendingOtHours,
+          advancesTotalAmount,
+          advancesPendingAmount
+        ];
+
+        csvRows.push(row.map(val => {
+          if (val === undefined || val === null) return "";
+          return `"${String(val).replace(/"/g, '""')}"`;
+        }).join(","));
+      });
+
+      const blob = new Blob([csvRows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `safihub_employee_matrix_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } else {
+      if (filteredDocuments.length === 0) {
+        alert("No data records available to export with current filters.");
+        return;
+      }
+      const allKeysSet = new Set<string>();
+      allKeysSet.add("id");
+      filteredDocuments.forEach(doc => {
+        Object.keys(doc.data).forEach(key => {
+          allKeysSet.add(key);
+        });
+      });
+      const headers = Array.from(allKeysSet);
+
+      const csvRows = [];
+      csvRows.push(headers.map(h => `"${h.replace(/"/g, '""')}"`).join(","));
+
+      filteredDocuments.forEach(doc => {
+        const rowValues = headers.map(header => {
+          const val = header === "id" ? doc.id : doc.data[header];
+          if (val === undefined || val === null) {
+            return "";
+          }
+          if (typeof val === "object") {
+            return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
+          }
+          return `"${String(val).replace(/"/g, '""')}"`;
+        });
+        csvRows.push(rowValues.join(","));
+      });
+
+      const blob = new Blob([csvRows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `${selectedCollection}_export_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     }
-    const allKeysSet = new Set<string>();
-    allKeysSet.add("id");
-    filteredDocuments.forEach(doc => {
-      Object.keys(doc.data).forEach(key => {
-        allKeysSet.add(key);
-      });
-    });
-    const headers = Array.from(allKeysSet);
-
-    const csvRows = [];
-    csvRows.push(headers.map(h => `"${h.replace(/"/g, '""')}"`).join(","));
-
-    filteredDocuments.forEach(doc => {
-      const rowValues = headers.map(header => {
-        const val = header === "id" ? doc.id : doc.data[header];
-        if (val === undefined || val === null) {
-          return "";
-        }
-        if (typeof val === "object") {
-          return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
-        }
-        return `"${String(val).replace(/"/g, '""')}"`;
-      });
-      csvRows.push(rowValues.join(","));
-    });
-
-    const blob = new Blob([csvRows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `${selectedCollection}_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const handleExportJSON = () => {
-    if (filteredDocuments.length === 0) {
-      alert("No data records available to export with current filters.");
-      return;
+    if (viewMode === "matrix") {
+      const filteredUsers = allUsers.filter(u => {
+        const searchMath = (u.name || "").toLowerCase().includes(matrixSearchQuery.toLowerCase()) || 
+                           (u.email || "").toLowerCase().includes(matrixSearchQuery.toLowerCase());
+        const roleMatch = matrixRoleFilter === "all" || u.role === matrixRoleFilter;
+        return searchMath && roleMatch;
+      });
+
+      if (filteredUsers.length === 0) {
+        alert("No employee records matching current matrix filters to export.");
+        return;
+      }
+
+      const dataToExport = filteredUsers.map(u => {
+        const userContracts = allContracts.filter(c => c.employeeId === u.id);
+        const userDocs = allDocs.filter(d => d.ownerId === u.id);
+        const userOt = allOvertime.filter(o => o.employeeId === u.id);
+        const userAdvances = allSalaryAdvances.filter(s => s.employeeId === u.id);
+        const userLeaves = allLeaveRequests.filter(l => l.employeeId === u.id);
+
+        const activeContract = userContracts.find(c => c.status === "active") || userContracts[0];
+        const approvedOtHours = userOt.filter(o => o.status === "approved").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+        const pendingOtHours = userOt.filter(o => o.status === "pending").reduce((acc, curr) => acc + (Number(curr.hours) || 0), 0);
+        const leavesApproved = userLeaves.filter(l => l.status === "approved").length;
+        const leavesPending = userLeaves.filter(l => l.status === "pending").length;
+        const advancesPendingAmount = userAdvances.filter(a => a.status === "pending").reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+        const advancesTotalAmount = userAdvances.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+
+        return {
+          id: u.id,
+          name: u.name || "Unnamed Employee",
+          email: u.email || "",
+          role: u.role || "",
+          status: u.status || "active",
+          contract: activeContract ? {
+            position: activeContract.position || u.role,
+            salary: activeContract.salary || 0,
+            status: activeContract.status
+          } : null,
+          documentsCount: userDocs.length,
+          documents: userDocs,
+          leaves: {
+            total: userLeaves.length,
+            approved: leavesApproved,
+            pending: leavesPending,
+            records: userLeaves
+          },
+          overtime: {
+            approvedHours: approvedOtHours,
+            pendingHours: pendingOtHours,
+            records: userOt
+          },
+          salaryAdvances: {
+            totalAmount: advancesTotalAmount,
+            pendingAmount: advancesPendingAmount,
+            records: userAdvances
+          }
+        };
+      });
+
+      const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: "application/json;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `safihub_employee_matrix_${new Date().toISOString().split('T')[0]}.json`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } else {
+      if (filteredDocuments.length === 0) {
+        alert("No data records available to export with current filters.");
+        return;
+      }
+      const dataToExport = filteredDocuments.map(doc => ({
+        id: doc.id,
+        ...doc.data
+      }));
+      const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: "application/json;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `${selectedCollection}_export_${new Date().toISOString().split('T')[0]}.json`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     }
-    const dataToExport = filteredDocuments.map(doc => ({
-      id: doc.id,
-      ...doc.data
-    }));
-    const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: "application/json;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `${selectedCollection}_export_${new Date().toISOString().split('T')[0]}.json`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
+
+  useEffect(() => {
+    const handleTrigger = (e: Event) => {
+      const customEvent = e as CustomEvent<{ format: "csv" | "json" }>;
+      if (customEvent.detail && customEvent.detail.format === "csv") {
+        handleExportCSV();
+      } else if (customEvent.detail && customEvent.detail.format === "json") {
+        handleExportJSON();
+      }
+    };
+    window.addEventListener("safihub-export-trigger", handleTrigger);
+    return () => window.removeEventListener("safihub-export-trigger", handleTrigger);
+  }, [
+    filteredDocuments, selectedCollection, viewMode, allUsers, allDocs,
+    allOvertime, allSalaryAdvances, allLeaveRequests, allContracts,
+    matrixSearchQuery, matrixRoleFilter
+  ]);
 
   const activeDocDetail = documents.find((doc) => doc.id === selectedDocId);
 
@@ -1676,75 +1837,8 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                   <Sparkles className="w-3.5 h-3.5 text-yellow-300 animate-spin" />
                   Seed Registry
                 </button>
-
-                <button
-                  onClick={() => setIsAddingUser(!isAddingUser)}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-550 text-white rounded-xl text-xs font-sans font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Employee
-                </button>
               </div>
             </div>
-
-            {/* Matrix Employee Add Slider */}
-            {isAddingUser && (
-              <form onSubmit={handleMatrixAddUserAndContract} className="p-4 bg-blue-50/45 border-b border-blue-100 grid grid-cols-1 sm:grid-cols-4 gap-3.5 animate-slide-down">
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Full Name</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. John Mwangi"
-                    value={newUserName}
-                    onChange={(e) => setNewUserName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl focus:outline-none font-medium text-slate-700"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Email Address</span>
-                  <input
-                    type="email"
-                    required
-                    placeholder="e.g. john.mwangi@safihub.io"
-                    value={newUserEmail}
-                    onChange={(e) => setNewUserEmail(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl focus:outline-none font-medium text-slate-700"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide font-sans block">Role Designation</span>
-                  <select
-                    value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 text-xs rounded-xl font-medium text-slate-700 cursor-pointer"
-                  >
-                    <option value="Software Engineer">Software Engineer</option>
-                    <option value="HR Lead">HR Lead</option>
-                    <option value="Operation Lead">Operation Lead</option>
-                    <option value="Finance Officer">Finance Officer</option>
-                    <option value="Security Engineer">Security Engineer</option>
-                  </select>
-                </div>
-                <div className="space-y-1 flex flex-col justify-end">
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="flex-1 py-1.5 bg-blue-600 hover:bg-blue-550 text-white rounded-xl text-xs font-sans font-bold transition cursor-pointer"
-                    >
-                      Save Employee
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddingUser(false)}
-                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-250 text-slate-700 rounded-xl text-xs font-sans font-bold transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
 
             {/* Main Table View */}
             <div className="flex-1 overflow-x-auto min-h-[400px]">
@@ -1756,7 +1850,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                   <div className="space-y-1">
                     <p className="text-sm font-extrabold text-slate-750">Employee Registry Empty</p>
                     <p className="text-xs text-slate-450 leading-relaxed font-sans">
-                      Seed the registry package or register a fresh employee above using our integrated Guided Ledger Creator.
+                      Seed the registry package above to view the sample employee list and details.
                     </p>
                   </div>
                 </div>
@@ -1838,22 +1932,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                   </div>
                                 ) : (
                                   <div>
-                                    <span className="font-semibold text-slate-400 block italic">No Active Contract</span>
-                                    <button 
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleMatrixCreateRecordForUser("contracts", {
-                                          employeeId: u.id,
-                                          employerId: "mngr_5ss",
-                                          position: u.role || "Software Engineer",
-                                          salary: 120000,
-                                          status: "active"
-                                        });
-                                      }}
-                                      className="text-[9.5px] font-bold text-blue-600 hover:underline inline-block mt-0.5"
-                                    >
-                                      + Provision automatic contract
-                                    </button>
+                                    <span className="font-semibold text-slate-400 block italic whitespace-nowrap">No Active Contract</span>
                                   </div>
                                 )}
                               </td>
@@ -1960,26 +2039,15 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                           </div>
                                           <div className="flex justify-between items-center">
                                             <span className="text-slate-400 font-medium">Operational status:</span>
-                                            <select
-                                              value={u.status || "active"}
-                                              onChange={(e) => handleMatrixUpdateUserField(u.id, "status", e.target.value)}
-                                              className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-700 cursor-pointer"
-                                            >
-                                              <option value="active">🟢 Active</option>
-                                              <option value="deactivated">🔴 Deactivated</option>
-                                            </select>
+                                            <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${u.status === "deactivated" ? "bg-rose-50 text-rose-700 border border-rose-100" : "bg-emerald-50 text-emerald-700 border border-emerald-100"}`}>
+                                              {u.status === "deactivated" ? "🔴 Deactivated" : "🟢 Active"}
+                                            </span>
                                           </div>
                                         </div>
                                       </div>
 
-                                      <div className="pt-4 flex gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleMatrixDeleteDocOfCollection("users", u.id)}
-                                          className="p-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-100 text-rose-600 hover:text-rose-700 rounded-lg text-[10px] font-sans font-bold transition flex items-center justify-center gap-1 flex-1 cursor-pointer"
-                                        >
-                                          <Trash2 className="w-3 h-3" /> De-register Employee
-                                        </button>
+                                      <div className="pt-4 flex gap-2 select-none">
+                                        <span className="text-[10px] text-slate-400 italic font-semibold">Ledger synchronized with SafiHub Workspace API</span>
                                       </div>
                                     </div>
 
@@ -2014,7 +2082,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                       {(matrixActiveTabMap[u.id] || "docs") === "docs" && (
                                         <div className="space-y-4">
                                           {/* Mini form to add doc */}
-                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                          <div className="hidden">
                                             <div className="sm:col-span-5">
                                               <input
                                                 type="text"
@@ -2097,7 +2165,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                       {(matrixActiveTabMap[u.id] || "docs") === "overtime" && (
                                         <div className="space-y-4">
                                           {/* Add Overtime Log Form */}
-                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                          <div className="hidden">
                                             <div className="sm:col-span-3">
                                               <input
                                                 type="number"
@@ -2149,23 +2217,10 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                                     <span className="font-extrabold text-slate-850 block">{ot.hours} Hours • {ot.date || "Today"}</span>
                                                     <span className="text-[10px] text-slate-500 block mt-0.5">"{ot.description}"</span>
                                                   </div>
-                                                  <div className="flex items-center gap-2">
-                                                    <select
-                                                      value={ot.status || "pending"}
-                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("overtime_clock_records", ot.id, e.target.value)}
-                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-700 cursor-pointer"
-                                                    >
-                                                      <option value="pending">🟡 Pending</option>
-                                                      <option value="approved">🟢 Approved</option>
-                                                      <option value="rejected">🔴 Rejected</option>
-                                                    </select>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleMatrixDeleteDocOfCollection("overtime_clock_records", ot.id)}
-                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                                    >
-                                                      <Trash2 className="w-3.5 h-3.5" />
-                                                    </button>
+                                                  <div className="flex items-center gap-2 select-none">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold ${ot.status === "approved" ? "bg-emerald-50 text-emerald-700 border border-emerald-100" : ot.status === "rejected" ? "bg-rose-50 text-rose-700 border border-rose-100" : "bg-amber-50 text-amber-700 border border-amber-100"}`}>
+                                                      {ot.status === "approved" ? "🟢 Approved" : ot.status === "rejected" ? "🔴 Rejected" : "🟡 Pending"}
+                                                    </span>
                                                   </div>
                                                 </div>
                                               ))
@@ -2178,7 +2233,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                       {(matrixActiveTabMap[u.id] || "docs") === "salary" && (
                                         <div className="space-y-4">
                                           {/* Salary Advance Mini-Form */}
-                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                          <div className="hidden">
                                             <div className="sm:col-span-3">
                                               <input
                                                 type="number"
@@ -2230,23 +2285,10 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                                     <span className="font-extrabold text-slate-808 block">KES {Number(adv.amount).toLocaleString()}</span>
                                                     <span className="text-[10px] text-slate-500 block mt-0.5">"{adv.justification}" • Pay Date: {adv.disbursementDate || "N/A"}</span>
                                                   </div>
-                                                  <div className="flex items-center gap-2">
-                                                    <select
-                                                      value={adv.status || "pending"}
-                                                      onChange={(e) => handleMatrixChangeStatusOfCollection("salary_advance_requests", adv.id, e.target.value)}
-                                                      className="px-1.5 py-0.5 border border-slate-200 bg-white text-[9.5px] rounded font-bold text-slate-705 cursor-pointer"
-                                                    >
-                                                      <option value="pending">🟡 Pending</option>
-                                                      <option value="approved">🟢 Approved</option>
-                                                      <option value="rejected">🔴 Rejected</option>
-                                                    </select>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleMatrixDeleteDocOfCollection("salary_advance_requests", adv.id)}
-                                                      className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                                    >
-                                                      <Trash2 className="w-3.5 h-3.5" />
-                                                    </button>
+                                                  <div className="flex items-center gap-2 select-none">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold ${adv.status === "approved" ? "bg-emerald-50 text-emerald-700 border border-emerald-100" : adv.status === "rejected" ? "bg-rose-50 text-rose-700 border border-rose-100" : "bg-amber-50 text-amber-700 border border-amber-100"}`}>
+                                                      {adv.status === "approved" ? "🟢 Approved" : adv.status === "rejected" ? "🔴 Rejected" : "🟡 Pending"}
+                                                    </span>
                                                   </div>
                                                 </div>
                                               ))
@@ -2259,7 +2301,7 @@ export const FirestoreManager: React.FC<FirestoreManagerProps> = ({ onLog }) => 
                                       {(matrixActiveTabMap[u.id] || "docs") === "leaves" && (
                                         <div className="space-y-4">
                                           {/* Leave request form */}
-                                          <div className="p-2 bg-slate-50 border border-slate-150 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                          <div className="hidden">
                                             <div>
                                               <select
                                                 value={newMatrixLeaveType}
